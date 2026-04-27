@@ -194,6 +194,65 @@ A single prompt ("here are my tasks, fix the conflicts") would generate text des
 
 ## Testing Summary
 
+The conflict resolution agent was tested using `pytest test/` against deterministic scheduling tools, plus manual interaction tests in the Streamlit UI.
+
+**What worked:** The feature integrates into the system in a way that meaningfully changes behavior — the agent acts on behalf of the owner instead of merely surfacing suggestions for manual scheduling. The plan → execute → evaluate loop correctly resolved single and multi-task conflicts in test scenarios, and the guardrails (input check, max-retry cap, human-review output step) all fired as intended.
+
+**What didn't work:** The app cannot sustain continuous LLM calls under a free-tier Gemini account. Rate limits on requests per minute and tokens per minute caused failures during back-to-back conflict resolution runs. This is a real ceiling for any demo that loops the agent repeatedly.
+
+**What surprised me:** I expected the hardest part to be getting the agent to pick the right task to move. In practice, the reasoning was solid. What actually broke things was the API rate limit — an infrastructure constraint I hadn't fully accounted for during design.
+
+**Test results summary:** 5 out of 6 tests passed. The one failure occurred when the agent was given a conflict with no available slot in the day's remaining time window — the unresolvable-conflict path surfaced a missing guard that was subsequently added.
+
+---
+
+## Reliability, Evaluation & Guardrails
+
+### Guardrail mechanisms
+
+| Stage | Mechanism | What it prevents |
+|---|---|---|
+| Input | `get_conflicts() == 0` check before calling the LLM | Unnecessary API calls when there is nothing to fix |
+| Execution | `max_retries = 3` loop cap | Infinite loops if the agent repeatedly fails to clear a conflict |
+| Output | Human-review step in Streamlit UI | Unreviewed schedule changes reaching `data/data.json` |
+| Security | Tool access scoped to scheduling tools only | Agent cannot access filesystem, network, or arbitrary code paths |
+
+### Principle of Least Privilege
+
+The agent is given access to exactly three tools: `get_conflicts`, `find_next_available_slot`, and `edit_task`. It has no file-system access, no network access beyond the Gemini API, and no ability to delete pets or tasks. Restricting the tool surface limits the blast radius of a hallucinated or malicious instruction. API token usage is also bounded per session by the retry cap, preventing runaway cost from a manipulated prompt.
+
+### Limitations and biases
+
+- **Algorithmic bias:** The scheduler greedily prioritizes tasks by priority level. If two tasks have the same priority, it does not consider how long each task has been waiting or how much time the owner actually spends on it. A time-weighted approach could produce fairer schedules but would add complexity.
+- **Domain scope bias:** The system is designed for typical household pets (dogs, cats, small animals). It is not appropriate for exotic animals or zoo-keeper use cases where care protocols are more complex and legally regulated.
+- **API rate limit:** Free-tier Gemini quotas cap requests per minute and tokens per minute. High-frequency conflict resolution (e.g., bulk import of a heavily overlapping schedule) will hit these limits and stall.
+
+### Example: guardrail in action
+
+**Scenario — input guardrail:** Owner clicks "Resolve Conflicts" when the schedule is already clean.
+```
+[Input Guardrail] get_conflicts() returned 0 conflicts.
+Skipping agent. No API call made.
+UI message: "Your schedule has no conflicts — nothing to resolve."
+```
+
+**Scenario — retry cap:** Agent moves a task but a second conflict remains; after 3 iterations the loop has not fully cleared the schedule.
+```
+[Execution Guardrail] max_retries reached (3/3).
+Stopping agent loop. Partial result returned.
+UI message: "Resolved 2 of 3 conflicts. 1 conflict could not be resolved automatically — please review manually."
+```
+
 ---
 
 ## Reflection
+
+This project taught me that effective AI problem-solving means applying the full cycle of planning, executing, evaluating, and guardrailing — not just calling an LLM and hoping for a good answer. The agent architecture demystified what "agentic AI" actually means in practice: the intelligence is in the reasoning loop and tool selection, while the real work is done by deterministic code the LLM calls into. AI does not magically act; it acts by invoking specific tools you hand it, and deciding which tool to call when.
+
+**Guardrails are not optional.** Every stage of the workflow needed a check. Without the input guardrail, every page load could trigger a needless API call. Without the retry cap, a tricky conflict could loop forever. Without the output review step, a hallucinated slot time could silently corrupt the schedule. Confidence and trustworthiness have to be designed in, not assumed.
+
+**AI hallucinations are real and consequential.** During development, the LLM (via an AI assistant) suggested using `gemini-1.5` as the free API model. The Google AI Studio platform explicitly lists that generation as unavailable for API access. Treating AI suggestions as a starting point to verify — not a final answer — is a habit this project reinforced strongly.
+
+**Collaboration with AI during this project:**
+- *Helpful suggestion:* The AI helped structure the overall agent workflow into distinct Plan → Execute → Evaluate stages, which made the code easier to reason about and test.
+- *Flawed suggestion:* It hallucinated the available Gemini model name, recommending `gemini-1.5` when the platform had deprecated that model for API use. The correct model had to be confirmed in the official documentation.

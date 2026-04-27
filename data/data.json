@@ -2,66 +2,66 @@
   "name": "Alex",
   "pets": [
     {
-      "name": "Cat",
+      "name": "Rex",
       "owner_name": "Alex",
       "tasks": [
         {
-          "task_name": "Morning Walk",
-          "duration": 20,
+          "task_name": "Feeding",
+          "duration": 10,
           "priority": "high",
           "frequency": "daily",
           "completed": false,
-          "start_time": null,
+          "start_time": 480,
           "last_completed_date": null,
           "next_due_date": null
         },
         {
-          "task_name": "Shower",
-          "duration": 20,
+          "task_name": "Vet Call",
+          "duration": 30,
           "priority": "high",
+          "frequency": "as-needed",
+          "completed": false,
+          "start_time": 360,
+          "last_completed_date": null,
+          "next_due_date": null
+        },
+        {
+          "task_name": "Morning Run",
+          "duration": 30,
+          "priority": "medium",
           "frequency": "daily",
           "completed": false,
-          "start_time": null,
+          "start_time": 420,
           "last_completed_date": null,
           "next_due_date": null
         }
       ]
     },
     {
-      "name": "Dog",
-      "owner_name": "Alex",
-      "tasks": []
-    },
-    {
-      "name": "Bird",
-      "owner_name": "Alex",
-      "tasks": []
-    },
-    {
-      "name": "Fish",
-      "owner_name": "Alex",
-      "tasks": []
-    },
-    {
-      "name": "Turtle",
+      "name": "Luna",
       "owner_name": "Alex",
       "tasks": [
         {
-          "task_name": "Sun Bathe",
-          "duration": 20,
-          "priority": "high",
+          "task_name": "Play Time",
+          "duration": 30,
+          "priority": "medium",
           "frequency": "daily",
           "completed": false,
-          "start_time": null,
+          "start_time": 500,
+          "last_completed_date": null,
+          "next_due_date": null
+        },
+        {
+          "task_name": "Grooming",
+          "duration": 20,
+          "priority": "low",
+          "frequency": "weekly",
+          "completed": false,
+          "start_time": 600,
           "last_completed_date": null,
           "next_due_date": null
         }
       ]
-    },
-    {
-      "name": "Tiger",
-      "owner_name": "Alex",
-      "tasks": []
     }
   ]
 }

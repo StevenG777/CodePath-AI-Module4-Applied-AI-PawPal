@@ -1,6 +1,12 @@
+import logging
 import os
 import streamlit as st
+from dotenv import load_dotenv
+load_dotenv()
 from pawpal_system import Owner, Pet, Task, Scheduler, PRIORITY_LABEL, task_emoji
+from conflict_agent import run_conflict_resolution, AgentReport
+
+logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s: %(message)s")
 
 # Visual style per priority level used in schedule cards
 _PRIORITY_COLOR = {"high": "🔴", "medium": "🟡", "low": "🟢"}
@@ -24,6 +30,9 @@ if "owner" not in st.session_state:
 
 if "scheduler" not in st.session_state:
     st.session_state.scheduler = None       # created when schedule is generated
+
+if "agent_report" not in st.session_state:
+    st.session_state.agent_report = None    # set after AI conflict resolution runs
 
 # ---------------------------------------------------------------------------
 # Sidebar — daily summary (updates on every rerun)
@@ -314,6 +323,7 @@ else:
     if st.button("Generate Schedule"):
         scheduler = Scheduler(owner=owner, available_minutes=int(available))
         st.session_state.scheduler = scheduler
+        st.session_state.agent_report = None   # clear stale agent result on fresh schedule
 
     if st.session_state.scheduler:
         scheduler = st.session_state.scheduler
@@ -351,6 +361,70 @@ else:
                     f"Try shifting *{t2.task_name}* to start after "
                     f"{t1.start_time_str} + {t1.duration} min."
                 )
+
+            # Show the Run button only when no report is pending
+            if st.session_state.agent_report is None:
+                st.divider()
+                st.markdown("#### 🤖 AI Conflict Resolution")
+                st.caption(
+                    "The agent will reason about each conflict, find a free slot, "
+                    "and reschedule the safer task. You review and accept the changes."
+                )
+                if not os.environ.get("GEMINI_API_KEY"):
+                    st.info(
+                        "Set **GEMINI_API_KEY** to enable AI resolution: "
+                        "`export GEMINI_API_KEY=your_key`"
+                    )
+                if st.button("🤖 Resolve Conflicts with AI", type="primary", key="run_agent_btn"):
+                    with st.spinner("Agent is analysing conflicts and rescheduling tasks…"):
+                        _new_report = run_conflict_resolution(scheduler)
+                        st.session_state.agent_report = _new_report
+                    st.rerun()
+
+        # ── OUTPUT GUARDRAIL — shown whenever a report is pending, even after
+        # the agent has already resolved the conflicts (no conflicts → no conflict
+        # block above, but the owner still needs to Accept or Dismiss).
+        _report: AgentReport | None = st.session_state.agent_report
+        if _report is not None:
+            st.divider()
+            st.markdown("#### 🤖 AI Conflict Resolution — Review Changes")
+            st.markdown(_report.to_markdown())
+
+            if _report.error:
+                if st.button("Dismiss", key="dismiss_error_btn"):
+                    st.session_state.agent_report = None
+                    st.rerun()
+            else:
+                col_accept, col_dismiss = st.columns(2)
+                with col_accept:
+                    if st.button("✅ Accept & Save", type="primary", key="accept_btn"):
+                        owner.save_to_json(_DATA_FILE)
+                        st.session_state.agent_report = None
+                        st.success("Schedule saved with agent's changes.")
+                        st.rerun()
+                with col_dismiss:
+                    if st.button("↩️ Dismiss & Revert", key="dismiss_btn"):
+                        for move in reversed(_report.moves):
+                            pet_obj = owner.get_pet(move["pet_name"])
+                            if pet_obj:
+                                task_obj = pet_obj.get_task(move["task_name"])
+                                if task_obj:
+                                    task_obj.start_time = move["old_start"]
+                        st.session_state.agent_report = None
+                        st.info("Agent's changes have been reverted.")
+                        st.rerun()
+
+                if conflicts and st.button("🔄 Run Agent Again", key="rerun_agent_btn"):
+                    for move in reversed(_report.moves):
+                        pet_obj = owner.get_pet(move["pet_name"])
+                        if pet_obj:
+                            task_obj = pet_obj.get_task(move["task_name"])
+                            if task_obj:
+                                task_obj.start_time = move["old_start"]
+                    with st.spinner("Re-running agent…"):
+                        _report = run_conflict_resolution(scheduler)
+                        st.session_state.agent_report = _report
+                    st.rerun()
 
         if plan:
             time_used = sum(t.duration for _, t in plan)
