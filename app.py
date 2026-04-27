@@ -288,7 +288,7 @@ else:
                     "Status": st.column_config.TextColumn("Status", width="small"),
                 },
                 hide_index=True,
-                width=True,
+                use_container_width=True,
             )
 
 st.divider()
